@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Zvoncek - Skupinové hranie</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 16px;
+    text-align: center;
+    touch-action: manipulation;
+  }
+  h1 { font-size: 1.6rem; margin: 8px 0; }
+  .subtitle { color: #aaa; margin-bottom: 16px; font-size: 0.9rem; }
+  .bell-container { margin: 10px 0 16px; }
+  .bell {
+    font-size: 90px;
+    line-height: 1;
+    filter: drop-shadow(0 8px 12px rgba(0,0,0,0.4));
+    user-select: none;
+  }
+  .bell.ringing { animation: ring 0.45s ease-in-out; }
+  @keyframes ring {
+    0% { transform: rotate(0deg); }
+    25% { transform: rotate(12deg); }
+    50% { transform: rotate(-12deg); }
+    75% { transform: rotate(8deg); }
+    100% { transform: rotate(0deg); }
+  }
+  .controls {
+    width: 100%;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  label { font-size: 0.9rem; color: #ccc; display: block; margin-bottom: 4px; }
+  select, button {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 1rem;
+    border: none;
+    border-radius: 10px;
+    background: #0f3460;
+    color: white;
+    cursor: pointer;
+  }
+  select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath fill='%23fff' d='M0 0l6 8 6-8z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+  button { background: #e94560; font-weight: 600; }
+  button:active { transform: scale(0.98); }
+  button.secondary { background: #16213e; border: 1px solid #0f3460; }
+  .notes-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin: 8px 0;
+  }
+  button.note {
+    background: #1a5276;
+    font-size: 0.85rem;
+    padding: 12px 4px;
+    line-height: 1.2;
+    white-space: pre-line;
+  }
+  .status {
+    margin-top: 12px;
+    font-size: 0.85rem;
+    color: #aaa;
+    min-height: 1.2em;
+  }
+  .status.active { color: #4ade80; }
+</style>
+</head>
+<body>
+  <h1>🔔 Zvoncek</h1>
+  <p class="subtitle">Vyber notu a zatraste</p>
+
+  <div class="bell-container">
+    <div class="bell" id="bell">🔔</div>
+  </div>
+
+  <div class="controls">
+    <div>
+      <label for="key">Základná tónina (posun všetkých nôt):</label>
+      <select id="key">
+        <option value="0">C (žiadny posun)</option>
+        <option value="1">C# / Db</option>
+        <option value="2">D</option>
+        <option value="3">D# / Eb</option>
+        <option value="4">E</option>
+        <option value="5">F</option>
+        <option value="6">F# / Gb</option>
+        <option value="7">G</option>
+        <option value="8">G# / Ab</option>
+        <option value="9">A</option>
+        <option value="10">A# / Bb</option>
+        <option value="11">B</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="shakeNote">Nota pri zatrasení:</label>
+      <select id="shakeNote">
+        <option value="0">C / Do</option>
+        <option value="1">C# / Do#</option>
+        <option value="2">D / Re</option>
+        <option value="3">D# / Re#</option>
+        <option value="4" selected>E / Mi</option>
+        <option value="5">F / Fa</option>
+        <option value="6">F# / Fa#</option>
+        <option value="7">G / Sol</option>
+        <option value="8">G# / Sol#</option>
+        <option value="9">A / La</option>
+        <option value="10">A# / La#</option>
+        <option value="11">B / Si</option>
+        <option value="12">C5 / Do (vyššie)</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Všetky noty (klik = zahraj + nastav na zatrasenie):</label>
+      <div class="notes-grid" id="notesGrid">
+        <!-- filled by JS -->
+      </div>
+    </div>
+
+    <button id="enableBtn" class="secondary">📳 Povoliť detekciu zatrasenia</button>
+  </div>
+
+  <div class="status" id="status">Vyber tóninu a notu, potom zatraste</div>
+
+<script>
+const bell = document.getElementById('bell');
+const keySelect = document.getElementById('key');
+const shakeNoteSelect = document.getElementById('shakeNote');
+const notesGrid = document.getElementById('notesGrid');
+const enableBtn = document.getElementById('enableBtn');
+const statusEl = document.getElementById('status');
+
+// All 12 chromatic notes + higher C
+const NOTES = [
+  { name: 'C\nDo', semitones: 0 },
+  { name: 'C#\nDo#', semitones: 1 },
+  { name: 'D\nRe', semitones: 2 },
+  { name: 'D#\nRe#', semitones: 3 },
+  { name: 'E\nMi', semitones: 4 },
+  { name: 'F\nFa', semitones: 5 },
+  { name: 'F#\nFa#', semitones: 6 },
+  { name: 'G\nSol', semitones: 7 },
+  { name: 'G#\nSol#', semitones: 8 },
+  { name: 'A\nLa', semitones: 9 },
+  { name: 'A#\nLa#', semitones: 10 },
+  { name: 'B\nSi', semitones: 11 },
+  { name: 'C5\nDo', semitones: 12 }
+];
+
+// Simple notes only - for group playing
+
+let audioCtx = null;
+let shakeEnabled = false;
+let lastShake = 0;
+const SHAKE_THRESHOLD = 18;
+const SHAKE_COOLDOWN = 700;
+
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function getFrequency(semitonesFromDo) {
+  const base = 261.63; // C4
+  const keyOffset = parseInt(keySelect.value, 10);
+  const totalSemitones = keyOffset + semitonesFromDo;
+  return base * Math.pow(2, totalSemitones / 12);
+}
+
+function playNote(semitones, duration = 0.5) {
+  const freq = getFrequency(semitones);
+  const ctx = initAudio();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, ctx.currentTime);
+
+  const now = ctx.currentTime;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.35, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.05);
+
+  // Visual
+  bell.classList.remove('ringing');
+  void bell.offsetWidth;
+  bell.classList.add('ringing');
+  setTimeout(() => bell.classList.remove('ringing'), 400);
+}
+
+function buildNoteButtons() {
+  notesGrid.innerHTML = '';
+  NOTES.forEach(n => {
+    const btn = document.createElement('button');
+    btn.className = 'note';
+    btn.textContent = n.name;
+    btn.addEventListener('click', () => {
+      playNote(n.semitones, 0.55);
+      // Nastav túto notu aj ako notu pre zatrasenie
+      shakeNoteSelect.value = n.semitones;
+    });
+    notesGrid.appendChild(btn);
+  });
+}
+
+function handleMotion(e) {
+  if (!shakeEnabled) return;
+  const acc = e.acceleration;
+  if (!acc || acc.x === null) return;
+  const magnitude = Math.sqrt(acc.x*acc.x + acc.y*acc.y + acc.z*acc.z);
+  const now = Date.now();
+  if (magnitude > SHAKE_THRESHOLD && (now - lastShake) > SHAKE_COOLDOWN) {
+    lastShake = now;
+    // Play selected note on shake
+    const semitones = parseInt(shakeNoteSelect.value, 10);
+    playNote(semitones, 0.5);
+    statusEl.textContent = '🔔 Zvoní!';
+    statusEl.classList.add('active');
+    setTimeout(() => {
+      statusEl.textContent = 'Zatraste znova...';
+      statusEl.classList.remove('active');
+    }, 500);
+  }
+}
+
+async function enableShake() {
+  initAudio();
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const permission = await DeviceMotionEvent.requestPermission();
+      if (permission !== 'granted') {
+        statusEl.textContent = 'Povolenie bolo zamietnuté';
+        return;
+      }
+    } catch (err) {
+      statusEl.textContent = 'Chyba pri žiadaní povolenia';
+      return;
+    }
+  }
+  window.addEventListener('devicemotion', handleMotion);
+  shakeEnabled = true;
+  enableBtn.textContent = '✅ Detekcia aktívna';
+  enableBtn.disabled = true;
+  statusEl.textContent = 'Zatraste telefónom!';
+  statusEl.classList.add('active');
+}
+
+// Init
+buildNoteButtons();
+enableBtn.addEventListener('click', enableShake);
+bell.addEventListener('click', () => playNote(0, 0.5)); // Do on bell tap
+</script>
+</body>
+</html>
